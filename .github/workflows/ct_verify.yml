@@ -14,7 +14,7 @@ env:
   CARGO_TERM_COLOR: always
   # krabi-caliper CLI version (published on crates.io) — one source of
   # truth for the gates.
-  CALIPER_VERSION: "0.2.1"
+  CALIPER_VERSION: "0.4.2"
 
 jobs:
   # Assembly-ladder branch-freedom gate: cross-build the fixture

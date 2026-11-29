@@ -19,9 +19,9 @@ limb_u32 = []
 
 [dependencies]
 riscv-rt = "0.18"
-krabi-caliper = { version = "0.2.1", features = ["stack", "risc-v", "uart"] }
+krabi-caliper = { version = "=0.4.2", features = ["stack", "risc-v", "uart"] }
 
-fixed-bigint = { version = "0.6.2", default-features = false, features = ["zeroize", "use-unsafe", "cios"] }
+fixed-bigint = { version = "0.7.0", default-features = false, features = ["zeroize", "use-unsafe", "cios"] }
 krabiecdsa = { path = "../../ecdsa", default-features = false, features = ["test-vectors"] }
 
 [profile.release]
@@ -29,3 +29,6 @@ codegen-units = 1
 debug = true
 lto = true
 opt-level = "z"
+
+[patch.crates-io]
+modmath = { git = "https://github.com/kaidokert/modmath-rs", tag = "v0.7.0-alpha.3" }
