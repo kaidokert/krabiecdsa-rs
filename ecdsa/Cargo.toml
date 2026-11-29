@@ -45,6 +45,3 @@ sha2 = "0.11"
 hmac = "0.13"
 digest = { version = "0.11", features = ["mac"] }
 wycheproof = { version = "0.7", default-features = false, features = ["ecdsa"] }
-
-[patch.crates-io]
-modmath = { git = "https://github.com/kaidokert/modmath-rs", tag = "v0.7.0-alpha.3" }
