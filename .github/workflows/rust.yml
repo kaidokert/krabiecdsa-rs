@@ -25,7 +25,7 @@ jobs:
     - uses: dtolnay/rust-toolchain@stable
       with:
         components: rustfmt, clippy
-    # The steps of pre-commit/action@v3.0.1, which pins actions/cache@v6
+    # The steps of pre-commit/action@v3.0.1, which pins actions/cache@v4
     # (Node 20) and has no newer release.
     - run: pipx install pre-commit
       working-directory: .
