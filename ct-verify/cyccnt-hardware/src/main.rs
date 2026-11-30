@@ -21,6 +21,7 @@ use krabiecdsa::signing::sign_prehashed_ct_with_k;
 use sha2::Sha256;
 use stm32f4xx_hal::pac;
 use stm32f4xx_hal::prelude::*;
+use stm32f4xx_hal::rcc::Config;
 
 const TRIALS: usize = 4;
 // Unmeasured runs discarded before the timed trials. The ~117M-cycle full-sign
@@ -230,12 +231,9 @@ fn main() -> ! {
     // clock (0 WS at 30 MHz, wait states at 168). PLL is HSI-sourced, so
     // reported time is ±1% while the cycle-count verdict stays exact.
     let dp = pac::Peripherals::take().unwrap();
-    let _clocks = dp
+    let _rcc = dp
         .RCC
-        .constrain()
-        .cfgr
-        .sysclk((HCLK_HZ / 1_000_000).MHz())
-        .freeze();
+        .freeze(Config::hsi().sysclk((HCLK_HZ / 1_000_000).MHz()));
     let mut platform = DwtMeasurementPlatform::enable(
         &mut peripherals.DCB,
         &mut peripherals.DWT,

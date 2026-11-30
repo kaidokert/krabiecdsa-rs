@@ -11,8 +11,8 @@ keywords = ["ecdsa", "p256", "secp256k1", "no_std", "embedded"]
 categories = ["cryptography", "no-std", "no-std::no-alloc", "embedded"]
 
 [dependencies]
-modmath = "0.6.1"
-const-num-traits = { version = "0.2.1", default-features = false, features = ["ct"] }
+modmath = "0.7.0"
+const-num-traits = { version = "0.4.0", default-features = false, features = ["ct"] }
 signature = { version = "3.0", default-features = false, features = ["rand_core", "digest"] }
 zeroize = { version = "1", default-features = false }
 digest = { version = "0.11", default-features = false, features = ["mac"] }
@@ -36,10 +36,10 @@ ecdh = ["dep:kem"]
 test-vectors = []
 
 [dev-dependencies]
-fixed-bigint = { version = "0.6.2", default-features = false, features = ["cios", "zeroize"] }
+fixed-bigint = { version = "0.7.0", default-features = false, features = ["cios", "zeroize"] }
 # Heap-backed non-Copy carrier (Nct) for the verify-only non-Copy path
 # test; pinned to modmath's tag so it unifies to one `FixedWidthBigUint`.
-num-bigint = { git = "https://github.com/kaidokert/num-bigint.git", tag = "v0.4.4-const-12" }
+num-bigint = { git = "https://github.com/kaidokert/num-bigint.git", tag = "v0.4.4-const-13" }
 signature = { version = "3.0", default-features = false }
 sha2 = "0.11"
 hmac = "0.13"
