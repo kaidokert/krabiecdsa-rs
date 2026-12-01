@@ -1,6 +1,6 @@
 [package]
 name = "krabiecdsa"
-version = "0.8.0"
+version = "0.8.1-alpha.1"
 edition = "2024"
 rust-version = "1.88"
 description = "ECDSA signature verification and signing for P-256, secp256k1, and P-384 — no_std, no-alloc, generic over the bigint backend via modmath"
@@ -34,6 +34,8 @@ ecdh = ["dep:kem"]
 # integration tests and the ct-verify harness. Signing itself is always
 # available — no feature needed.
 test-vectors = []
+# Operation-level P-256 providers for PKA peripherals and secure elements.
+accelerator = []
 
 [dev-dependencies]
 fixed-bigint = { version = "0.7.0", default-features = false, features = ["cios", "zeroize"] }
