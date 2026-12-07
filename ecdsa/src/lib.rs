@@ -2059,7 +2059,9 @@ pub mod signing {
                 return None;
             }
             let mut d = Zeroizing::new([0u8; MAX_ELEM]);
-            d[..C::ELEM_BYTES].copy_from_slice(private_key);
+            for (slot, &byte) in d.iter_mut().zip(private_key) {
+                *slot = byte;
+            }
             Some(Self {
                 d,
                 _c: core::marker::PhantomData,
