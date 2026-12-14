@@ -1056,10 +1056,13 @@ pub mod signing {
         for slot in out.iter_mut().rev() {
             let mut b = 0u8;
             for j in 0..8 {
-                let set = !(acc & T::one()).ct_is_zero();
-                b |= u8::conditional_select(&0u8, &(1u8 << j), set);
-                acc >>= 1;
+                // The mask is public. Only the bit selection depends on the
+                // scalar, so we can shift the full carrier once per byte.
+                let mask = 1u8 << j;
+                let set = !(acc & from_be::<T>(&[mask])).ct_is_zero();
+                b |= u8::conditional_select(&0u8, &mask, set);
             }
+            acc >>= 8;
             *slot = b;
         }
     }
