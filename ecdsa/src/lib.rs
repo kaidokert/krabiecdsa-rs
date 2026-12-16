@@ -629,28 +629,45 @@ fn is_on_curve<'f, F: FieldOps>(
     y2 == rhs
 }
 
-/// Point doubling, Jacobian, general `a` (EFD dbl-2007-bl) — one
-/// formula serves both `a = −3` (P-256/P-384) and `a = 0` (secp256k1)
-/// at the cost of the `a·ZZ²` multiply a specialized version would
-/// fold away. A `y == 0` input (its double is the identity) falls out
-/// as `z3 = 2yz = 0`.
+/// Jacobian doubling for public points. When Y is zero the result
+/// has Z = 2YZ = 0, the identity.
 fn double<'f, F: FieldOps>(f: &'f F, a: &F::Residue<'f>, pt: &Point<'f, F>) -> Point<'f, F> {
+    double_inner(f, a, pt, is_minus_three(f, a))
+}
+
+fn is_minus_three<'f, F: FieldOps>(f: &'f F, a: &F::Residue<'f>) -> bool {
+    let one = f.one();
+    let three = f.add(&one, &f.add(&one, &one));
+    *a == f.sub(&f.zero(), &three)
+}
+
+fn double_inner<'f, F: FieldOps>(
+    f: &'f F,
+    a: &F::Residue<'f>,
+    pt: &Point<'f, F>,
+    minus_three: bool,
+) -> Point<'f, F> {
     if is_infinity(f, pt) {
         return infinity(f);
     }
-    let xx = f.mul(&pt.x, &pt.x);
     let yy = f.mul(&pt.y, &pt.y);
     let yyyy = f.mul(&yy, &yy);
     let zz = f.mul(&pt.z, &pt.z);
 
-    // S = 2·((X+YY)² − XX − YYYY)
-    let x_plus_yy = f.add(&pt.x, &yy);
-    let t = f.sub(&f.sub(&f.mul(&x_plus_yy, &x_plus_yy), &xx), &yyyy);
-    let s = f.add(&t, &t);
+    // S = 4X·Y². Squaring and multiplication cost the same here.
+    let t = f.mul(&pt.x, &yy);
+    let two = f.add(&t, &t);
+    let s = f.add(&two, &two);
 
-    // M = 3·XX + a·ZZ²
-    let xx3 = f.add(&f.add(&xx, &xx), &xx);
-    let m = f.add(&xx3, &f.mul(a, &f.mul(&zz, &zz)));
+    // M = 3X² + aZ⁴ factors as 3(X − Z²)(X + Z²) when a = −3.
+    let m = if minus_three {
+        let t = f.mul(&f.sub(&pt.x, &zz), &f.add(&pt.x, &zz));
+        f.add(&f.add(&t, &t), &t)
+    } else {
+        let xx = f.mul(&pt.x, &pt.x);
+        let xx3 = f.add(&f.add(&xx, &xx), &xx);
+        f.add(&xx3, &f.mul(a, &f.mul(&zz, &zz)))
+    };
 
     // X3 = M² − 2S
     let x3 = f.sub(&f.sub(&f.mul(&m, &m), &s), &s);
@@ -663,9 +680,8 @@ fn double<'f, F: FieldOps>(f: &'f F, a: &F::Residue<'f>, pt: &Point<'f, F>) -> P
     };
     let y3 = f.sub(&f.mul(&m, &f.sub(&s, &x3)), &yyyy8);
 
-    // Z3 = (Y+Z)² − YY − ZZ
-    let yz = f.add(&pt.y, &pt.z);
-    let z3 = f.sub(&f.sub(&f.mul(&yz, &yz), &yy), &zz);
+    let yz = f.mul(&pt.y, &pt.z);
+    let z3 = f.add(&yz, &yz);
 
     Point {
         x: x3,
@@ -674,9 +690,8 @@ fn double<'f, F: FieldOps>(f: &'f F, a: &F::Residue<'f>, pt: &Point<'f, F>) -> P
     }
 }
 
-/// General Jacobian addition (EFD add-2007-bl), with the short-
-/// Weierstrass exceptional cases handled explicitly: identity
-/// operands, `P + P` (dispatches to [`double`]), and `P + (−P) = O`.
+/// Jacobian addition for public points. Handle the identity, equal
+/// points and opposite points before applying the general formula.
 fn add<'f, F: FieldOps>(
     f: &'f F,
     curve_a: &F::Residue<'f>,
@@ -690,10 +705,18 @@ fn add<'f, F: FieldOps>(
         return a.clone();
     }
     let z1z1 = f.mul(&a.z, &a.z);
-    let z2z2 = f.mul(&b.z, &b.z);
-    let u1 = f.mul(&a.x, &z2z2);
+    // Both G and Q enter the joint multiplication with Z = 1.
+    let (u1, s1, zz) = if b.z == f.one() {
+        (a.x.clone(), a.y.clone(), a.z.clone())
+    } else {
+        let z2z2 = f.mul(&b.z, &b.z);
+        (
+            f.mul(&a.x, &z2z2),
+            f.mul(&f.mul(&a.y, &b.z), &z2z2),
+            f.mul(&a.z, &b.z),
+        )
+    };
     let u2 = f.mul(&b.x, &z1z1);
-    let s1 = f.mul(&f.mul(&a.y, &b.z), &z2z2);
     let s2 = f.mul(&f.mul(&b.y, &a.z), &z1z1);
     let h = f.sub(&u2, &u1);
     let sd = f.sub(&s2, &s1);
@@ -704,17 +727,13 @@ fn add<'f, F: FieldOps>(
             infinity(f)
         };
     }
-    let h2 = f.add(&h, &h);
-    let i = f.mul(&h2, &h2);
+    // Use H and S₂ − S₁ directly, with Z₃ = Z₁Z₂H.
+    let i = f.mul(&h, &h);
     let j = f.mul(&h, &i);
-    let rr = f.add(&sd, &sd);
     let v = f.mul(&u1, &i);
-
-    let x3 = f.sub(&f.sub(&f.mul(&rr, &rr), &j), &f.add(&v, &v));
-    let s1j = f.mul(&s1, &j);
-    let y3 = f.sub(&f.mul(&rr, &f.sub(&v, &x3)), &f.add(&s1j, &s1j));
-    let z12 = f.add(&a.z, &b.z);
-    let z3 = f.mul(&f.sub(&f.sub(&f.mul(&z12, &z12), &z1z1), &z2z2), &h);
+    let x3 = f.sub(&f.sub(&f.mul(&sd, &sd), &j), &f.add(&v, &v));
+    let y3 = f.sub(&f.mul(&sd, &f.sub(&v, &x3)), &f.mul(&s1, &j));
+    let z3 = f.mul(&zz, &h);
 
     Point {
         x: x3,
@@ -745,10 +764,12 @@ fn double_scalar_mul<'f, F: FieldOps>(
 where
     F::Backend: ScalarBytes,
 {
+    // The curve coefficient is fixed across the entire scalar walk.
+    let minus_three = is_minus_three(f, curve_a);
     let gq = add(f, curve_a, g, q);
     let mut acc = infinity(f);
     for i in (0..bits).rev() {
-        acc = double(f, curve_a, &acc);
+        acc = double_inner(f, curve_a, &acc, minus_three);
         match (bit(u1, i), bit(u2, i)) {
             (true, true) => acc = add(f, curve_a, &acc, &gq),
             (true, false) => acc = add(f, curve_a, &acc, g),
