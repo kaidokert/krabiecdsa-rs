@@ -223,6 +223,25 @@ fn point_arithmetic_suite<C: Curve, T: FieldFor + ScalarBytes + core::fmt::Debug
     assert_eq!(x_aff, from_be::<T>(g2x), "2G.x mismatch");
     assert_eq!(y_aff, from_be::<T>(g2y), "2G.y mismatch");
 
+    // Adding G on the right takes the mixed path. Reversing the
+    // operands exercises the general formula with the same result.
+    let mixed = add(&fp, &a, &g2, &g);
+    let general = add(&fp, &a, &g, &g2);
+    assert!(!is_infinity(&fp, &mixed));
+    assert!(is_infinity(
+        &fp,
+        &add(
+            &fp,
+            &a,
+            &mixed,
+            &Point {
+                x: general.x,
+                y: fp.sub(&fp.zero(), &general.y),
+                z: general.z,
+            }
+        )
+    ));
+
     // add(G, G) must route to the doubling formula, not divide by H == 0
     let via_add = add(&fp, &a, &g, &g);
     assert_eq!(to_affine_x(&fp, &via_add), to_affine_x(&fp, &g2));
