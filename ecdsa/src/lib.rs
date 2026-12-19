@@ -1531,10 +1531,12 @@ pub mod signing {
     /// is meaningless and `valid` is false). The caller folds `valid`
     /// into its accumulated `Choice` rather than branching here.
     /// The Fermat inversion exponent `m − 2` (so `a⁻¹ ≡ a^(m−2) mod m`
-    /// for prime `m`). The field's `exp` is branch-free and always
-    /// defined — it yields 0 at `a = 0` — so it replaces the
-    /// `CtOption`-returning `inv_fermat` on the branch-free sign path,
-    /// where the `a = 0` case is folded into a validity `Choice` instead.
+    /// for prime `m`). The exponent is public, so callers raise to it with
+    /// `exp_public_exp`, which is constant-time in the base and branches
+    /// only on the bits of `m − 2`. It is always defined — it yields 0 at
+    /// `a = 0` — so it replaces the `CtOption`-returning `inv_fermat` on
+    /// the sign path, where the `a = 0` case is folded into a validity
+    /// `Choice` instead.
     fn fermat_exp<T: ConstantTimeInt>(modulus: &T) -> T {
         (*modulus).wrapping_sub(T::one().wrapping_add(T::one()))
     }
@@ -1543,7 +1545,7 @@ pub mod signing {
         // `valid` is false at the identity (`Z = 0`); the caller folds it
         // into its accumulated `Choice` rather than branching here.
         let valid = !f.into_raw(&pt.z).ct_is_zero();
-        let zinv = f.exp(&pt.z, &fermat_exp(f.modulus()));
+        let zinv = f.exp_public_exp(&pt.z, &fermat_exp(f.modulus()));
         let x = f.into_raw(&f.mul(&pt.x, &zinv));
         (x, valid)
     }
@@ -1898,9 +1900,10 @@ pub mod signing {
 
         // s = k⁻¹ · (e + r·d) mod n.
         let e = fn_.reduce(&hash_to_scalar::<T>(digest, bitlen_be(C::N)));
-        // k⁻¹ via Fermat exp — branch-free; `k ≠ 0` is already folded into
-        // `ok`, and `exp` yields 0 at k = 0 (making `s = 0`, also rejected).
-        let k_inv = fn_.exp(&fn_.reduce(&k_int), &fermat_exp(fn_.modulus()));
+        // k⁻¹ via Fermat exp over the public exponent `n − 2`; `k ≠ 0` is
+        // already folded into `ok`, and the exp yields 0 at k = 0 (making
+        // `s = 0`, also rejected).
+        let k_inv = fn_.exp_public_exp(&fn_.reduce(&k_int), &fermat_exp(fn_.modulus()));
         let rd = fn_.mul(&fn_.reduce(&r), &fn_.reduce(&d));
         let s = fn_.into_raw(&fn_.mul(&k_inv, &fn_.add(&e, &rd)));
         ok &= !s.ct_is_zero();
