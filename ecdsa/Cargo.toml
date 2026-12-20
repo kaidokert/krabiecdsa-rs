@@ -1,6 +1,6 @@
 [package]
 name = "krabiecdsa"
-version = "0.8.1"
+version = "0.8.2"
 edition = "2024"
 rust-version = "1.88"
 description = "ECDSA signature verification and signing for P-256, secp256k1, and P-384 — no_std, no-alloc, generic over the bigint backend via modmath"
@@ -36,7 +36,7 @@ ecdh = ["dep:kem"]
 test-vectors = []
 
 [dev-dependencies]
-fixed-bigint = { version = "0.7.0", default-features = false, features = ["cios", "zeroize"] }
+fixed-bigint = { version = "0.7", default-features = false, features = ["cios", "zeroize"] }
 # Heap-backed non-Copy carrier (Nct) for the verify-only non-Copy path
 # test; pinned to modmath's tag so it unifies to one `FixedWidthBigUint`.
 num-bigint = { git = "https://github.com/kaidokert/num-bigint.git", tag = "v0.4.4-const-13" }
