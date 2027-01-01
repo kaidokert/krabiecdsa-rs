@@ -18,6 +18,7 @@ zeroize = { version = "1", default-features = false }
 digest = { version = "0.11", default-features = false, features = ["mac"] }
 subtle = { version = "2.6", default-features = false }
 kem = { version = "0.3", default-features = false, optional = true }
+krabi-crypto-hal = { version = "0.1", optional = true }
 
 [features]
 default = ["ecdh"]
@@ -34,6 +35,9 @@ ecdh = ["dep:kem"]
 # integration tests and the ct-verify harness. Signing itself is always
 # available — no feature needed.
 test-vectors = []
+# `crypto_hal::Soft`: P-256 and P-384 verify, sign and key exchange behind the
+# `krabi-crypto-hal` traits, as a software machine.
+krabi-crypto-hal = ["dep:krabi-crypto-hal"]
 
 [dev-dependencies]
 fixed-bigint = { version = "0.7", default-features = false, features = ["cios", "zeroize"] }
@@ -45,3 +49,7 @@ sha2 = "0.11"
 hmac = "0.13"
 digest = { version = "0.11", features = ["mac"] }
 wycheproof = { version = "0.7", default-features = false, features = ["ecdsa"] }
+
+# krabi-crypto-hal is not on crates.io yet.
+[patch.crates-io]
+krabi-crypto-hal = { git = "https://github.com/kaidokert/krabi-crypto-hal-rs", tag = "v0.1.0-alpha.1" }

@@ -44,6 +44,9 @@ pub use modmath::{FieldFor, FieldOps};
 pub use const_num_traits;
 pub use modmath;
 
+#[cfg(feature = "krabi-crypto-hal")]
+pub mod crypto_hal;
+
 /// The byte-and-shift surface the personality-agnostic scalar helpers
 /// (`from_be`, `to_be`, `hash_to_scalar`, `lt`, `bit`) need. Both the
 /// Nct verify backend and the Ct signing backend
@@ -1550,7 +1553,11 @@ pub mod signing {
         (x, valid)
     }
 
-    #[cfg(any(feature = "ecdh", feature = "test-vectors"))]
+    #[cfg(any(
+        feature = "ecdh",
+        feature = "test-vectors",
+        feature = "krabi-crypto-hal"
+    ))]
     /// ECDH core: validate the peer's SEC1-uncompressed point and write the
     /// shared secret `x(d·P)` (affine X, big-endian, `C::ELEM_BYTES`) into
     /// `out`. Returns `false` — zeroing `out` — on a malformed, out-of-range,
@@ -2001,7 +2008,7 @@ pub mod signing {
     /// argument lets a repeat signer derive `d·G` once instead of per
     /// signature.
     #[allow(clippy::too_many_arguments)] // three blinding/entropy inputs + key/digest/outputs
-    fn sign_hedged_verified_with_pubkey<
+    pub(crate) fn sign_hedged_verified_with_pubkey<
         C: Curve,
         Tct: ConstantTimeInt,
         Tv: FieldFor + ScalarBytes,
@@ -2157,6 +2164,69 @@ pub mod signing {
             to_be_ct::<Tct>(&qy, &mut out[1 + eb..1 + 2 * eb]);
             true
         }
+    }
+
+    /// `d·G` as SEC1 `0x04 || X || Y`, with the multiplication masked as
+    /// [`ecdh_shared_x_ct`] masks `d·P`: `blind` randomizes the base point's
+    /// projective coordinates and `scalar_blind` replaces `d` by `d + r·n`.
+    /// Returns `false` for a scalar outside `[1, n-1]` or blinders of the
+    /// wrong length.
+    #[cfg(feature = "krabi-crypto-hal")]
+    pub(crate) fn public_point_blinded_ct<C: Curve, T: ConstantTimeInt>(
+        d: &[u8],
+        blind: &[u8],
+        scalar_blind: &[u8],
+        out: &mut [u8],
+    ) -> bool {
+        const {
+            assert!(
+                core::mem::size_of::<T>() == C::ELEM_BYTES,
+                "a blinded backend must be exactly the curve's field width"
+            );
+        }
+        let eb = C::ELEM_BYTES;
+        if d.len() != eb
+            || out.len() != 1 + 2 * eb
+            || blind.len() != eb
+            || scalar_blind.len() != SCALAR_BLIND_BYTES
+        {
+            return false;
+        }
+        let p = from_be::<T>(C::P);
+        let n = from_be::<T>(C::N);
+        let d_int = from_be::<T>(d);
+        if !bool::from(!d_int.ct_is_zero() & d_int.ct_lt(&n)) {
+            return false;
+        }
+        let Some(fp) = FieldCt::new(p) else {
+            return false;
+        };
+        let a_res = fp.reduce(&from_be::<T>(C::A));
+        let b_res = fp.reduce(&from_be::<T>(C::B));
+        let b3 = fp.add(&fp.add(&b_res, &b_res), &b_res);
+        let lambda = fp.reduce(&from_be::<T>(blind));
+        // λ = 0 would collapse the point; it is public randomness.
+        let lambda = if bool::from(fp.into_raw(&lambda).ct_is_zero()) {
+            fp.one()
+        } else {
+            lambda
+        };
+        let g = PointCt {
+            x: fp.mul(&fp.reduce(&from_be::<T>(C::GX)), &lambda),
+            y: fp.mul(&fp.reduce(&from_be::<T>(C::GY)), &lambda),
+            z: lambda,
+        };
+        let l = eb + SCALAR_BLIND_BYTES + 1;
+        let mut dp = Zeroizing::new([0u8; MAX_ELEM + SCALAR_BLIND_BYTES + 1]);
+        blind_scalar::<T>(d, scalar_blind, C::N, &mut dp[..l]);
+        let q = scalar_mul_ct(&fp, &a_res, &b3, &dp[..l], &g);
+        let Some((qx, qy)) = affine_xy_ct(&fp, &q) else {
+            return false;
+        };
+        out[0] = 0x04;
+        to_be_ct::<T>(&qx, &mut out[1..1 + eb]);
+        to_be_ct::<T>(&qy, &mut out[1 + eb..1 + 2 * eb]);
+        true
     }
 
     /// Zero-size marker binding the backends/HMAC without owning them (so
