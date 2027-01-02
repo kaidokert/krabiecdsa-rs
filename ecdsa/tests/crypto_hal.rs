@@ -137,7 +137,7 @@ fn sign<M: Sign<EcdsaP256, SigningKey = SoftSigningKey>>(
 #[test]
 fn the_public_key_of_a_known_scalar() {
     let mut machine = Plain::new();
-    let key = machine.import_signing_key(&D).unwrap();
+    let key = machine.import_signing_key(&D, &[1; 32]).unwrap();
     let mut public = [0; 64];
     machine.public_key(&key, &mut public).unwrap();
     assert_eq!(public[..32], UX);
@@ -153,7 +153,7 @@ fn the_public_key_of_a_known_scalar() {
 fn signs_what_it_and_the_key_types_verify() {
     for masked in [false, true] {
         let (mut plain, mut blinded) = (Plain::new(), Masked::new());
-        let key = plain.import_signing_key(&D).unwrap();
+        let key = plain.import_signing_key(&D, &[1; 32]).unwrap();
         let signature = if masked {
             sign(&mut blinded, &key, b"sample", 1)
         } else {
@@ -180,7 +180,7 @@ fn signs_what_it_and_the_key_types_verify() {
 #[test]
 fn entropy_hedges_the_nonce_and_masks_do_not_change_the_signature() {
     let (mut plain, mut blinded) = (Plain::new(), Masked::new());
-    let key = plain.import_signing_key(&D).unwrap();
+    let key = plain.import_signing_key(&D, &[1; 32]).unwrap();
     let first = sign(&mut plain, &key, b"sample", 1);
     assert_eq!(first, sign(&mut plain, &key, b"sample", 1));
     assert_ne!(first, sign(&mut plain, &key, b"sample", 2));
@@ -192,7 +192,7 @@ fn a_scalar_out_of_range_is_invalid_input() {
     let mut machine = Plain::new();
     for scalar in [[0; 32], N, [0xff; 32]] {
         assert_eq!(
-            machine.import_signing_key(&scalar).err(),
+            machine.import_signing_key(&scalar, &[1; 32]).err(),
             Some(ErrorKind::InvalidInput)
         );
         let mut public = [0xaa; 64];
@@ -256,7 +256,7 @@ fn a_blinded_machine_derives_masks_where_a_plain_one_does_not() {
     assert_eq!(plain_public, masked_public);
     drop((plain, masked));
 
-    let key = Plain::new().import_signing_key(&D).unwrap();
+    let key = Plain::new().import_signing_key(&D, &[1; 32]).unwrap();
     Plain::new().public_key(&key, &mut public).unwrap();
     let nonce_only = keyings(|| {
         sign(&mut Plain::new(), &key, b"sample", 1);
@@ -265,13 +265,26 @@ fn a_blinded_machine_derives_masks_where_a_plain_one_does_not() {
         sign(&mut Masked::new(), &key, b"sample", 1);
     });
     assert_eq!(with_masks, nonce_only + 2);
+
+    let mut masked_public = [0; 64];
+    let mut imported = None;
+    assert_eq!(
+        keyings(|| {
+            imported = Some(Masked::new().import_signing_key(&D, &[2; 32]).unwrap());
+        }),
+        2
+    );
+    Masked::new()
+        .public_key(&imported.unwrap(), &mut masked_public)
+        .unwrap();
+    assert_eq!(masked_public, public);
 }
 
 #[test]
 fn a_plain_machine_verifies_and_agrees_on_a_wide_carrier() {
     let mut wide = Soft::<Wide, WideCt>::new();
     let mut narrow = Plain::new();
-    let key = narrow.import_signing_key(&D).unwrap();
+    let key = narrow.import_signing_key(&D, &[1; 32]).unwrap();
     let signature = sign(&mut narrow, &key, b"sample", 1);
     let mut public = [0; 64];
     narrow.public_key(&key, &mut public).unwrap();
@@ -282,7 +295,7 @@ fn a_plain_machine_verifies_and_agrees_on_a_wide_carrier() {
 #[test]
 fn malformed_keys_and_signatures_are_verdicts() {
     let mut machine = Plain::new();
-    let key = machine.import_signing_key(&D).unwrap();
+    let key = machine.import_signing_key(&D, &[1; 32]).unwrap();
     let good = sign(&mut machine, &key, b"sample", 1);
     let mut public = [0; 64];
     machine.public_key(&key, &mut public).unwrap();
@@ -453,7 +466,7 @@ mod p384 {
     #[test]
     fn the_public_key_of_a_known_scalar() {
         let mut machine = Plain::new();
-        let key = machine.import_signing_key(&D).unwrap();
+        let key = machine.import_signing_key(&D, &[1; 48]).unwrap();
         let mut public = [0; 96];
         machine.public_key(&key, &mut public).unwrap();
         assert_eq!(public[..48], UX);
@@ -475,7 +488,7 @@ mod p384 {
     #[test]
     fn signs_what_it_and_the_key_types_verify() {
         let (mut plain, mut blinded) = (Plain::new(), Masked::new());
-        let key = plain.import_signing_key(&D).unwrap();
+        let key = plain.import_signing_key(&D, &[1; 48]).unwrap();
         let mut public = [0; 96];
         plain.public_key(&key, &mut public).unwrap();
         let mut sec1 = [4; 97];
@@ -502,7 +515,7 @@ mod p384 {
         let mut machine = Plain::new();
         for scalar in [[0; 48], N, [0xff; 48]] {
             assert_eq!(
-                machine.import_signing_key(&scalar).err(),
+                machine.import_signing_key(&scalar, &[1; 48]).err(),
                 Some(ErrorKind::InvalidInput)
             );
             assert_eq!(
@@ -541,7 +554,7 @@ mod p384 {
     fn one_carrier_verifies_both_curves() {
         let mut p256 = Soft::<Wide>::new();
         let mut p384 = Soft::<Wide, Wide, crypto_hal::NoMac, crypto_hal::Plain, Curve>::new();
-        let key = Plain::new().import_signing_key(&D).unwrap();
+        let key = Plain::new().import_signing_key(&D, &[1; 48]).unwrap();
         let signature = sign(&mut Plain::new(), &key, b"sample", 1);
         let mut public = [0; 96];
         Plain::new().public_key(&key, &mut public).unwrap();

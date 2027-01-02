@@ -97,16 +97,13 @@ pub trait Hardening: sealed::Sealed {
 pub enum Plain {}
 
 /// Constant-time, with projective-coordinate and scalar masks on the
-/// scalar multiplications of key exchange and signing: `d·G` in `generate`,
-/// `d·P` in `agree`, `k·G` in `sign`.
-///
-/// [`Soft::import_signing_key`] is not masked. It derives the public key of
-/// a long-term scalar and is given no entropy to mask it with.
+/// scalar multiplications of key exchange and signing: `d·G` in `generate`
+/// and [`Soft::import_signing_key`], `d·P` in `agree`, `k·G` in `sign`.
 ///
 /// The masks are derived with the MAC `M`, so the machine needs no
-/// generator of its own: from the entropy for a signature, and from the
-/// ephemeral scalar for a key exchange, whose entropy is that scalar. They
-/// are as unpredictable as that entropy, which must be secret and fresh for
+/// generator of its own: from the entropy for an import or a signature, and
+/// from the ephemeral scalar for a key exchange, whose entropy is that
+/// scalar. They are as unpredictable as that entropy, which must be secret and fresh for
 /// each operation. The carrier `Tct` must be exactly as wide as the field:
 ///
 /// ```compile_fail
@@ -195,6 +192,7 @@ fn public_point<C: SoftCurve, Tct: ConstantTimeInt>(scalar: &C::Scalar) -> Optio
 }
 
 const SIGN_MASK: &[u8] = b"krabiecdsa sign mask";
+const IMPORT_MASK: &[u8] = b"krabiecdsa import mask";
 const GENERATE_MASK: &[u8] = b"krabiecdsa ecdh gen mask";
 const AGREE_MASK: &[u8] = b"krabiecdsa ecdh agree mask";
 
@@ -278,17 +276,37 @@ impl<C: SoftCurve> core::fmt::Debug for SoftSigningKey<C> {
     }
 }
 
-impl<Tv, Tct: ConstantTimeInt, M, H, C: SoftCurve> Soft<Tv, Tct, M, H, C> {
-    /// Takes the big-endian private scalar `raw`.
-    /// [`ErrorKind::InvalidInput`] when it is outside `[1, n-1]`.
-    ///
-    /// The public key is derived here with an unmasked `d·G`, on a
-    /// [`Blinded`] machine too.
+impl<Tv, Tct, M, H, C> Soft<Tv, Tct, M, H, C>
+where
+    Tct: ConstantTimeInt,
+    M: KeyInit + Mac,
+    H: Hardening,
+    C: SoftCurve,
+{
+    /// Takes the big-endian private scalar `raw` and computes the public
+    /// key. A [`Blinded`] machine masks `d·G` with `entropy`, which must be
+    /// fresh as for [`Sign::sign`]; a [`Plain`] one ignores it.
+    /// [`ErrorKind::InvalidInput`] when `raw` is outside `[1, n-1]`.
     pub fn import_signing_key(
         &mut self,
         raw: &C::Scalar,
+        entropy: &C::Scalar,
     ) -> Result<SigningKey<C::Ecdsa, SoftSigningKey<C>>, ErrorKind> {
-        let public = public_point::<C, Tct>(raw).ok_or(ErrorKind::InvalidInput)?;
+        let public = if H::BLIND {
+            // Keyed with the entropy, so the long-term scalar enters no MAC.
+            let masks = Masks::<C>::derive::<M>(entropy.as_ref(), IMPORT_MASK, &[])?;
+            let mut point = C::Sec1::zeroed();
+            public_point_blinded_ct::<C, Tct>(
+                raw.as_ref(),
+                masks.coordinate.as_ref(),
+                &masks.scalar[..],
+                point.as_mut(),
+            )
+            .then_some(point)
+        } else {
+            public_point::<C, Tct>(raw)
+        }
+        .ok_or(ErrorKind::InvalidInput)?;
         Ok(SigningKey::new(SoftSigningKey {
             scalar: Zeroizing::new(*raw),
             public,
@@ -492,7 +510,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{AGREE_MASK, GENERATE_MASK, Masks, SIGN_MASK};
+    use super::{AGREE_MASK, GENERATE_MASK, IMPORT_MASK, Masks, SIGN_MASK};
     use crate::p256::P256;
 
     type Hmac = hmac::Hmac<sha2::Sha256>;
@@ -514,6 +532,7 @@ mod tests {
             masks(1, SIGN_MASK, &[8; 32]),
             masks(1, GENERATE_MASK, &[7; 32]),
             masks(1, AGREE_MASK, &[7; 32]),
+            masks(1, IMPORT_MASK, &[7; 32]),
         ] {
             assert_ne!(base.0, other.0);
             assert_ne!(base.1, other.1);
