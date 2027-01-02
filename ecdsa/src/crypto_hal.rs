@@ -40,6 +40,12 @@ mod sealed {
     pub trait CurveSealed {}
     impl CurveSealed for crate::p256::P256 {}
     impl CurveSealed for crate::p384::P384 {}
+
+    /// Keeps other crates from implementing `KxHardening<M>` for
+    /// `Blinded` with a MAC that the masking impl does not cover.
+    pub trait KxSealed<M> {}
+    impl<M> KxSealed<M> for super::Plain {}
+    impl<M: super::KeyInit + super::Mac> KxSealed<M> for super::Blinded {}
 }
 
 /// A curve [`Soft`] runs, [`p256::P256`] or [`p384::P384`], and the
@@ -374,8 +380,8 @@ impl<Tv, Tct, M, H, C: SoftCurve> KxParams<C::Group> for Soft<Tv, Tct, M, H, C> 
 }
 
 /// What differs between a [`Plain`] and a [`Blinded`] key exchange. A
-/// plain one needs no MAC.
-pub trait KxHardening<M>: Hardening {
+/// plain one needs no MAC. Sealed.
+pub trait KxHardening<M>: Hardening + sealed::KxSealed<M> {
     #[doc(hidden)]
     fn public_point<C: SoftCurve, Tct: ConstantTimeInt>(
         scalar: &C::Scalar,

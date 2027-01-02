@@ -57,6 +57,10 @@ jobs:
       run: cargo test --features test-vectors --verbose
     - name: Build with modmath/zeroize (feature-unification guard)
       run: cargo build -F modmath/zeroize --verbose
+    - name: Clippy (krabi-crypto-hal)
+      run: cargo clippy --all-targets --features krabi-crypto-hal -- -D warnings
+    - name: Run tests (krabi-crypto-hal)
+      run: cargo test --features krabi-crypto-hal --verbose
 
   no-std:
     runs-on: ubuntu-latest
@@ -70,3 +74,5 @@ jobs:
         targets: ${{ matrix.target }}
     - name: Build no_std
       run: cargo build --target ${{ matrix.target }} --verbose
+    - name: Build no_std (krabi-crypto-hal)
+      run: cargo build --target ${{ matrix.target }} --features krabi-crypto-hal --verbose
