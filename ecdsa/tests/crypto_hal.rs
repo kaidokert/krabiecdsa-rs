@@ -281,8 +281,9 @@ fn a_blinded_machine_derives_masks_where_a_plain_one_does_not() {
 }
 
 #[test]
-fn a_plain_machine_verifies_and_agrees_on_a_wide_carrier() {
+fn a_plain_machine_imports_verifies_and_agrees_on_a_wide_carrier() {
     let mut wide = Soft::<Wide, WideCt>::new();
+    assert!(wide.import_signing_key(&D, &[1; 32]).is_ok());
     let mut narrow = Plain::new();
     let key = narrow.import_signing_key(&D, &[1; 32]).unwrap();
     let signature = sign(&mut narrow, &key, b"sample", 1);

@@ -41,11 +41,11 @@ mod sealed {
     impl CurveSealed for crate::p256::P256 {}
     impl CurveSealed for crate::p384::P384 {}
 
-    /// Keeps other crates from implementing `KxHardening<M>` for
-    /// `Blinded` with a MAC that the masking impl does not cover.
-    pub trait KxSealed<M> {}
-    impl<M> KxSealed<M> for super::Plain {}
-    impl<M: super::KeyInit + super::Mac> KxSealed<M> for super::Blinded {}
+    /// Keeps other crates from implementing `Masking<M>` for `Blinded`
+    /// with a MAC that the masking impl does not cover.
+    pub trait MaskingSealed<M> {}
+    impl<M> MaskingSealed<M> for super::Plain {}
+    impl<M: super::KeyInit + super::Mac> MaskingSealed<M> for super::Blinded {}
 }
 
 /// A curve [`Soft`] runs, [`p256::P256`] or [`p384::P384`], and the
@@ -191,6 +191,21 @@ fn public_point<C: SoftCurve, Tct: ConstantTimeInt>(scalar: &C::Scalar) -> Optio
         .then_some(point)
 }
 
+/// [`public_point`] with the multiplication masked by `masks`.
+fn masked_public_point<C: SoftCurve, Tct: ConstantTimeInt>(
+    scalar: &C::Scalar,
+    masks: &Masks<C>,
+) -> Option<C::Sec1> {
+    let mut point = C::Sec1::zeroed();
+    public_point_blinded_ct::<C, Tct>(
+        scalar.as_ref(),
+        masks.coordinate.as_ref(),
+        &masks.scalar[..],
+        point.as_mut(),
+    )
+    .then_some(point)
+}
+
 const SIGN_MASK: &[u8] = b"krabiecdsa sign mask";
 const IMPORT_MASK: &[u8] = b"krabiecdsa import mask";
 const GENERATE_MASK: &[u8] = b"krabiecdsa ecdh gen mask";
@@ -279,8 +294,7 @@ impl<C: SoftCurve> core::fmt::Debug for SoftSigningKey<C> {
 impl<Tv, Tct, M, H, C> Soft<Tv, Tct, M, H, C>
 where
     Tct: ConstantTimeInt,
-    M: KeyInit + Mac,
-    H: Hardening,
+    H: Masking<M>,
     C: SoftCurve,
 {
     /// Takes the big-endian private scalar `raw` and computes the public
@@ -292,21 +306,7 @@ where
         raw: &C::Scalar,
         entropy: &C::Scalar,
     ) -> Result<SigningKey<C::Ecdsa, SoftSigningKey<C>>, ErrorKind> {
-        let public = if H::BLIND {
-            // Keyed with the entropy, so the long-term scalar enters no MAC.
-            let masks = Masks::<C>::derive::<M>(entropy.as_ref(), IMPORT_MASK, &[])?;
-            let mut point = C::Sec1::zeroed();
-            public_point_blinded_ct::<C, Tct>(
-                raw.as_ref(),
-                masks.coordinate.as_ref(),
-                &masks.scalar[..],
-                point.as_mut(),
-            )
-            .then_some(point)
-        } else {
-            public_point::<C, Tct>(raw)
-        }
-        .ok_or(ErrorKind::InvalidInput)?;
+        let public = H::import_point::<C, Tct>(raw, entropy)?.ok_or(ErrorKind::InvalidInput)?;
         Ok(SigningKey::new(SoftSigningKey {
             scalar: Zeroizing::new(*raw),
             public,
@@ -398,9 +398,14 @@ impl<Tv, Tct, M, H, C: SoftCurve> KxParams<C::Group> for Soft<Tv, Tct, M, H, C> 
     type Secret = SoftSecret<C>;
 }
 
-/// What differs between a [`Plain`] and a [`Blinded`] key exchange. A
-/// plain one needs no MAC. Sealed.
-pub trait KxHardening<M>: Hardening + sealed::KxSealed<M> {
+/// What differs between a [`Plain`] and a [`Blinded`] key import or key
+/// exchange. A plain one needs no MAC. Sealed.
+pub trait Masking<M>: Hardening + sealed::MaskingSealed<M> {
+    #[doc(hidden)]
+    fn import_point<C: SoftCurve, Tct: ConstantTimeInt>(
+        scalar: &C::Scalar,
+        entropy: &C::Scalar,
+    ) -> Result<Option<C::Sec1>, ErrorKind>;
     #[doc(hidden)]
     fn public_point<C: SoftCurve, Tct: ConstantTimeInt>(
         scalar: &C::Scalar,
@@ -409,13 +414,20 @@ pub trait KxHardening<M>: Hardening + sealed::KxSealed<M> {
     fn agree_masks<C: SoftCurve>(
         scalar: &C::Scalar,
         peer: &C::Pair,
-    ) -> Result<Option<KxMaskSet<C>>, ErrorKind>;
+    ) -> Result<Option<MaskSet<C>>, ErrorKind>;
 }
 
 #[doc(hidden)]
-pub struct KxMaskSet<C: SoftCurve>(Masks<C>);
+pub struct MaskSet<C: SoftCurve>(Masks<C>);
 
-impl<M> KxHardening<M> for Plain {
+impl<M> Masking<M> for Plain {
+    fn import_point<C: SoftCurve, Tct: ConstantTimeInt>(
+        scalar: &C::Scalar,
+        _: &C::Scalar,
+    ) -> Result<Option<C::Sec1>, ErrorKind> {
+        Ok(public_point::<C, Tct>(scalar))
+    }
+
     fn public_point<C: SoftCurve, Tct: ConstantTimeInt>(
         scalar: &C::Scalar,
     ) -> Result<Option<C::Sec1>, ErrorKind> {
@@ -425,42 +437,44 @@ impl<M> KxHardening<M> for Plain {
     fn agree_masks<C: SoftCurve>(
         _: &C::Scalar,
         _: &C::Pair,
-    ) -> Result<Option<KxMaskSet<C>>, ErrorKind> {
+    ) -> Result<Option<MaskSet<C>>, ErrorKind> {
         Ok(None)
     }
 }
 
-impl<M: KeyInit + Mac> KxHardening<M> for Blinded {
+impl<M: KeyInit + Mac> Masking<M> for Blinded {
+    fn import_point<C: SoftCurve, Tct: ConstantTimeInt>(
+        scalar: &C::Scalar,
+        entropy: &C::Scalar,
+    ) -> Result<Option<C::Sec1>, ErrorKind> {
+        // Keyed with the entropy, so the long-term scalar enters no MAC.
+        let masks = Masks::<C>::derive::<M>(entropy.as_ref(), IMPORT_MASK, &[])?;
+        Ok(masked_public_point::<C, Tct>(scalar, &masks))
+    }
+
     fn public_point<C: SoftCurve, Tct: ConstantTimeInt>(
         scalar: &C::Scalar,
     ) -> Result<Option<C::Sec1>, ErrorKind> {
         let masks = Masks::<C>::derive::<M>(scalar.as_ref(), GENERATE_MASK, &[])?;
-        let mut point = C::Sec1::zeroed();
-        Ok(public_point_blinded_ct::<C, Tct>(
-            scalar.as_ref(),
-            masks.coordinate.as_ref(),
-            &masks.scalar[..],
-            point.as_mut(),
-        )
-        .then_some(point))
+        Ok(masked_public_point::<C, Tct>(scalar, &masks))
     }
 
     fn agree_masks<C: SoftCurve>(
         scalar: &C::Scalar,
         peer: &C::Pair,
-    ) -> Result<Option<KxMaskSet<C>>, ErrorKind> {
+    ) -> Result<Option<MaskSet<C>>, ErrorKind> {
         // `agree` consumes the secret, so each scalar is used with one peer.
         // The peer point goes into the masks in case a caller generates twice
         // from the same entropy.
         Masks::derive::<M>(scalar.as_ref(), AGREE_MASK, peer.as_ref())
-            .map(|masks| Some(KxMaskSet(masks)))
+            .map(|masks| Some(MaskSet(masks)))
     }
 }
 
 impl<Tv, Tct, M, H, C> KeyExchange<C::Group> for Soft<Tv, Tct, M, H, C>
 where
     Tct: ConstantTimeInt,
-    H: KxHardening<M>,
+    H: Masking<M>,
     C: SoftCurve,
 {
     /// `entropy` is the scalar. [`ErrorKind::InvalidInput`] when it is outside
@@ -491,7 +505,7 @@ where
         }
         shared.zeroize();
         let scalar = secret.into_inner().0;
-        let masks = H::agree_masks::<C>(&scalar, peer)?.map(|KxMaskSet(masks)| masks);
+        let masks = H::agree_masks::<C>(&scalar, peer)?.map(|MaskSet(masks)| masks);
         let (coordinate, scalar_mask) = Masks::parts(&masks);
         if ecdh_shared_x_ct::<C, Tct>(
             scalar.as_ref(),
