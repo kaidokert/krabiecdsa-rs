@@ -1,9 +1,9 @@
 //! This crate's P-256 and P-384 as a software machine for
 //! `krabi-crypto-hal`: [`Verify`], [`Sign`] and [`KeyExchange`].
 //!
-//! A consumer written against those traits runs on [`Soft`] or on a
-//! hardware accelerator without change. `Soft` is zero-sized and its methods
-//! call the same functions the key types do.
+//! A consumer written against those traits can use [`Soft`] or any other
+//! machine that implements them. `Soft` is zero-sized and its methods call
+//! the same functions the key types do.
 //!
 //! ```
 //! use fixed_bigint::FixedUInt;
@@ -11,7 +11,7 @@
 //! use krabiecdsa::crypto_hal::Soft;
 //!
 //! let mut machine = Soft::<FixedUInt<u32, 8>>::new();
-//! // Not a point on the curve: rejected, which is a verdict and not a fault.
+//! // Not a point on the curve: reported as `VerifyError::Invalid`.
 //! assert_eq!(machine.verify(&[0; 32], &[4; 64], &[1; 64]), Err(VerifyError::Invalid));
 //! ```
 
@@ -43,7 +43,7 @@ mod sealed {
 }
 
 /// A curve [`Soft`] runs, [`p256::P256`] or [`p384::P384`], and the
-/// `krabi-crypto-hal` markers it answers to. Sealed.
+/// `krabi-crypto-hal` algorithm markers it implements the traits for. Sealed.
 pub trait SoftCurve: Curve + sealed::CurveSealed {
     /// The ECDSA marker.
     type Ecdsa: SigAlg<
@@ -92,7 +92,7 @@ pub enum Plain {}
 
 /// Constant-time, with projective-coordinate and scalar masks on the
 /// scalar multiplications of key exchange and signing: `d·G` in `generate`,
-/// `d·P` in `agree`, `k·G` in `sign`. About twice the cost.
+/// `d·P` in `agree`, `k·G` in `sign`.
 ///
 /// [`Soft::import_signing_key`] is not masked. It derives the public key of
 /// a long-term scalar and is given no entropy to mask it with.
@@ -139,7 +139,7 @@ pub enum NoMac {}
 ///   dropped: `hmac` and `sha2` do with their `zeroize` features.
 /// - `H` is [`Plain`] or [`Blinded`].
 ///
-/// A machine that does both curves holds one of each.
+/// To use both curves, hold one `Soft` per curve.
 #[allow(clippy::type_complexity)] // a variance marker
 pub struct Soft<Tv, Tct = Tv, M = NoMac, H = Plain, C = p256::P256>(
     PhantomData<fn() -> (Tv, Tct, M, H, C)>,
@@ -323,14 +323,15 @@ where
     ) -> Result<(), ErrorKind> {
         const {
             assert!(
-                !H::BLIND || core::mem::size_of::<Tct>() == C::ELEM_BYTES,
-                "a blinded machine needs a carrier exactly as wide as the field"
+                core::mem::size_of::<Tct>() == C::ELEM_BYTES,
+                "signing needs a carrier exactly as wide as the field"
             );
         }
         signature.as_mut().zeroize();
         let key = key.as_inner();
-        // Keyed with the entropy and not the signing key: the masks need no
-        // secret, and the long-term scalar then enters no MAC but RFC 6979's.
+        // Keyed with the entropy and not the signing key, so the long-term
+        // scalar enters no MAC but RFC 6979's. The masks are as unpredictable
+        // as the entropy.
         let masks = if H::BLIND {
             Some(Masks::<C>::derive::<M>(
                 entropy.as_ref(),
@@ -423,8 +424,9 @@ impl<M: KeyInit + Mac> KxHardening<M> for Blinded {
         scalar: &C::Scalar,
         peer: &C::Pair,
     ) -> Result<Option<KxMaskSet<C>>, ErrorKind> {
-        // `agree` consumes the secret, so a scalar meets one peer; the peer
-        // is mixed in for a caller that generates twice from one entropy.
+        // `agree` consumes the secret, so each scalar is used with one peer.
+        // The peer point goes into the masks in case a caller generates twice
+        // from the same entropy.
         Masks::derive::<M>(scalar.as_ref(), AGREE_MASK, peer.as_ref())
             .map(|masks| Some(KxMaskSet(masks)))
     }
@@ -437,7 +439,7 @@ where
     C: SoftCurve,
 {
     /// `entropy` is the scalar. [`ErrorKind::InvalidInput`] when it is outside
-    /// `[1, n-1]`, which a caller answers by drawing again.
+    /// `[1, n-1]`; the caller retries with fresh entropy.
     fn generate(
         &mut self,
         entropy: &C::Scalar,

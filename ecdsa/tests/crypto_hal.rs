@@ -19,8 +19,8 @@ type U256Ct = FixedUInt<u32, 8, const_num_traits::Ct>;
 type Hmac = hmac::Hmac<sha2::Sha256>;
 type Plain = Soft<U256, U256Ct, Hmac>;
 type Masked = Soft<U256, U256Ct, Hmac, Blinded>;
-/// Wider than the field, as a consumer with one carrier for every
-/// algorithm has.
+/// Wider than the field, like the single carrier a consumer uses for every
+/// algorithm.
 type Wide = FixedUInt<u32, 12>;
 type WideCt = FixedUInt<u32, 12, const_num_traits::Ct>;
 
@@ -268,7 +268,7 @@ fn a_blinded_machine_derives_masks_where_a_plain_one_does_not() {
 }
 
 #[test]
-fn only_a_blinded_machine_refuses_a_wide_carrier() {
+fn a_plain_machine_verifies_and_agrees_on_a_wide_carrier() {
     let mut wide = Soft::<Wide, WideCt>::new();
     let mut narrow = Plain::new();
     let key = narrow.import_signing_key(&D).unwrap();
@@ -535,8 +535,8 @@ mod p384 {
         assert_eq!(shared, [0; 48]);
     }
 
-    /// The two curves on one carrier pair, as a consumer that verifies both
-    /// holds them.
+    /// The two curves on one carrier pair, as a consumer that verifies on both
+    /// curves would hold them.
     #[test]
     fn one_carrier_verifies_both_curves() {
         let mut p256 = Soft::<Wide>::new();

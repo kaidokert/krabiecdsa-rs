@@ -2205,7 +2205,8 @@ pub mod signing {
         let b_res = fp.reduce(&from_be::<T>(C::B));
         let b3 = fp.add(&fp.add(&b_res, &b_res), &b_res);
         let lambda = fp.reduce(&from_be::<T>(blind));
-        // λ = 0 would collapse the point; it is public randomness.
+        // λ = 0 would collapse the point. λ carries nothing about `d`, so the
+        // branch reveals nothing about the key.
         let lambda = if bool::from(fp.into_raw(&lambda).ct_is_zero()) {
             fp.one()
         } else {
