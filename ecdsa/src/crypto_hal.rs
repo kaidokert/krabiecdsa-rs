@@ -105,8 +105,9 @@ pub enum Plain {}
 ///
 /// The masks are derived with the MAC `M`, so the machine needs no
 /// generator of its own: from the entropy for a signature, and from the
-/// ephemeral scalar for a key exchange, whose entropy is that scalar. The
-/// carrier `Tct` must be exactly as wide as the field:
+/// ephemeral scalar for a key exchange, whose entropy is that scalar. They
+/// are as unpredictable as that entropy, which must be secret and fresh for
+/// each operation. The carrier `Tct` must be exactly as wide as the field:
 ///
 /// ```compile_fail
 /// use fixed_bigint::FixedUInt;
